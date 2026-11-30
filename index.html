@@ -1271,15 +1271,20 @@
 
         try {
           // أماكن الصفوف قبل التصوير (بالنسبة لأعلى التقرير)
-          const rootRect = cloned.getBoundingClientRect();
-          const headRect = cloned.querySelector('#reportTable thead').getBoundingClientRect();
-          const rowRects = [...cloned.querySelectorAll('#reportBody tr')]
-            .map(row => row.getBoundingClientRect());
+          // أماكن الصفوف بتتقاس داخل نسخة التصوير (عرض 1000) حتى لو من الموبايل
+          let rootRect, headRect, rowRects;
 
           const canvas = await html2canvas(cloned, {
-            scale: 2,
+            // تقليل الدقة لو التقرير طويل عشان الموبايل يقدر يرسمه
+            scale: Math.min(2, 30000 / cloned.offsetHeight, Math.sqrt(16000000 / (1000 * cloned.offsetHeight))),
             useCORS: true,
-            windowWidth: 1000
+            windowWidth: 1000,
+            onclone: (_, element) => {
+              rootRect = element.getBoundingClientRect();
+              headRect = element.querySelector('#reportTable thead').getBoundingClientRect();
+              rowRects = [...element.querySelectorAll('#reportBody tr')]
+                .map(row => row.getBoundingClientRect());
+            }
           });
 
           // تحويل مقاسات الصفحة إلى بكسل الصورة
