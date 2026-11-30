@@ -530,7 +530,8 @@
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <h5 class="card-title">تحديد التاريخ</h5>
-          <div>
+          <div class="d-flex flex-wrap gap-2">
+            <button id="showAll" type="button" class="btn btn-success">عرض الكل</button>
             <button id="toggleReport" class="btn btn-outline-success">عرض التقرير</button>
           </div>
         </div>
@@ -1201,148 +1202,187 @@
       });
 
       // =========================
+      // عرض الكل (كل الزيارات بدون تحديد تاريخ)
+      // =========================
+      document.getElementById('showAll').addEventListener('click', () => {
+        // تفريغ التاريخ والفلاتر عشان تظهر كل الزيارات
+        weekStartInput.value = '';
+        weekEndInput.value = '';
+        filterServiceType.value = 'all';
+        filterGrade.value = 'all';
+        updateGradeVisibility();
+
+        reportCard.style.display = 'block';
+        visitFormCard.style.display = 'none';
+
+        weekInfo.textContent = 'كل الزيارات';
+        weekInfo.classList.remove('d-none');
+
+        toggleReportBtn.textContent = 'إخفاء التقرير';
+
+        loadVisits();
+      });
+
+      // =========================
       // تحميل PDF
       // =========================
       downloadBtn.addEventListener('click', async () => {
         if (reportCard.style.display === 'none') {
-          showPopup(
-            'warning',
-            'لا يمكن تحميل التقرير',
-            'من فضلك اعرض التقرير أولاً.'
-          );
+          showPopup('warning', 'لا يمكن تحميل التقرير', 'من فضلك اعرض التقرير أولاً.');
           return;
         }
 
         downloadBtn.style.display = 'none';
 
-        const deleteCols = document.querySelectorAll(
-          'th.no-print, td.no-print'
-        );
-
-        deleteCols.forEach(col => col.style.display = 'none');
+        const FONT_SIZE = 21; // 👈 حجم خط الجدول في الـ PDF (كبّريه أو صغّريه من هنا)
 
         const cloned = reportCard.cloneNode(true);
+        cloned.classList.add('pdf-export');
 
-        // نقل قيمة الفلتر المختار إلى نسخة الـ PDF
-        const originalFilter = document.getElementById('filterServiceType');
-        const clonedFilter = cloned.querySelector('#filterServiceType');
+        // حذف عمود الحذف وزرار التحميل من النسخة فقط
+        cloned.querySelectorAll('.no-print, #downloadPdf').forEach(el => el.remove());
 
-        clonedFilter.value = originalFilter.value;
-
-        const selectedOption = originalFilter.options[originalFilter.selectedIndex];
-
-        clonedFilter.outerHTML = `
-    <div class="form-control bg-white">
-        ${selectedOption.textContent}
-    </div>
-`;
-
-        const originalGrade = document.getElementById('filterGrade');
-        const clonedGrade = cloned.querySelector('#filterGrade');
-        const selectedGradeOption = originalGrade.options[originalGrade.selectedIndex];
-
-        clonedGrade.outerHTML = `
-  <div class="form-control bg-white">
-    ${selectedGradeOption.textContent}
-  </div>
-`;
+        // استبدال الفلاتر بالنص المختار
+        ['filterServiceType', 'filterGrade'].forEach(id => {
+          const original = document.getElementById(id);
+          const box = document.createElement('div');
+          box.className = 'form-control bg-white';
+          box.textContent = original.options[original.selectedIndex].textContent;
+          cloned.querySelector('#' + id).replaceWith(box);
+        });
 
         cloned.style.width = '1000px';
         cloned.style.position = 'absolute';
         cloned.style.left = '-9999px';
-        // تكبير الخط داخل الـ PDF
+        cloned.style.top = '0';
+        cloned.style.boxShadow = 'none';
+
         const pdfStyle = document.createElement('style');
         pdfStyle.textContent = `
-  #reportTable thead th {
-    font-size: 1.15rem !important;
-    padding: 14px 12px !important;
+  .pdf-export .table-responsive { overflow: visible !important; }
+  .pdf-export #reportTable { min-width: 0 !important; width: 100% !important; }
+  .pdf-export #reportTable thead th {
+    font-size: ${FONT_SIZE}px !important;
+    padding: 12px 8px !important;
   }
-  #reportTable tbody td {
-    font-size: 1rem !important;
-    padding: 13px 12px !important;
+  .pdf-export #reportTable tbody td {
+    font-size: ${FONT_SIZE}px !important;
+    line-height: 1.6 !important;
+    padding: 12px 8px !important;
+    color: #111 !important;
+    overflow-wrap: anywhere;
   }
-  .card-title {
-    font-size: 1.5rem !important;
+  .pdf-export #reportTable td:nth-child(2) {
+    width: 135px !important;
+    white-space: nowrap !important;
   }
-  .form-control {
-    font-size: 1.1rem !important;
+  .pdf-export .card-title { font-size: 28px !important; }
+  .pdf-export .form-control { font-size: 21px !important; }
+    .pdf-export #reportTable th:nth-child(1),
+  .pdf-export #reportTable td:nth-child(1) {
+    width: 65px !important;
+    min-width: 65px !important;
+    white-space: nowrap !important;
+    overflow-wrap: normal !important;
   }
 `;
         cloned.appendChild(pdfStyle);
         document.body.appendChild(cloned);
+
         try {
+          // أماكن الصفوف قبل التصوير (بالنسبة لأعلى التقرير)
+          const rootRect = cloned.getBoundingClientRect();
+          const headRect = cloned.querySelector('#reportTable thead').getBoundingClientRect();
+          const rowRects = [...cloned.querySelectorAll('#reportBody tr')]
+            .map(row => row.getBoundingClientRect());
+
           const canvas = await html2canvas(cloned, {
-            scale: 2,
+            // تقليل الدقة لو التقرير طويل جدًا عشان المتصفح يقدر يرسمه
+            scale: Math.min(2, 30000 / cloned.offsetHeight),
             useCORS: true,
             windowWidth: 1000
           });
 
+          // تحويل مقاسات الصفحة إلى بكسل الصورة
+          const ratio = canvas.width / rootRect.width;
+          const toPx = y => Math.round((y - rootRect.top) * ratio);
+
+          const headerTop = toPx(headRect.top);
+          const headerHeight = toPx(headRect.bottom) - headerTop;
+          const rowEnds = rowRects.map(r => toPx(r.bottom));
+          const contentEnd = Math.min(canvas.height, rowEnds[rowEnds.length - 1] + 2);
+
           const { jsPDF } = window.jspdf;
           const pdf = new jsPDF('p', 'mm', 'a4');
 
-          const pageWidth = pdf.internal.pageSize.getWidth();    // 210
-          const pageHeight = pdf.internal.pageSize.getHeight();  // 297
-          const margin = 10;
-
-          const pdfWidth = pageWidth - margin * 2;               // عرض المحتوى
-          const usableHeight = pageHeight - margin * 2;          // ارتفاع المحتوى في كل صفحة
-
-          // نسبة التحويل من بكسل الكانفاس إلى ملم
+          const margin = 8;
+          const pdfWidth = pdf.internal.pageSize.getWidth() - margin * 2;
+          const usableHeight = pdf.internal.pageSize.getHeight() - margin * 2;
           const pxPerMm = canvas.width / pdfWidth;
           const pageHeightPx = Math.floor(usableHeight * pxPerMm);
 
-          let renderedPx = 0;
+          let start = 0;
           let pageIndex = 0;
 
-          while (renderedPx < canvas.height) {
-            const sliceHeightPx = Math.min(pageHeightPx, canvas.height - renderedPx);
+          while (start < contentEnd) {
+            // من الصفحة التانية بنكرر عنوان الجدول
+            const repeatHeader = pageIndex > 0 ? headerHeight : 0;
+            const maxEnd = start + pageHeightPx - repeatHeader;
+            let end = contentEnd;
 
-            // كانفاس مؤقت لكل صفحة
+            if (maxEnd < contentEnd) {
+              // آخر صف يدخل كامل في الصفحة
+              const fitting = rowEnds.filter(y => y > start && y <= maxEnd);
+              // لو صف واحد أطول من الصفحة كلها، لازم يتقسم
+              end = fitting.length ? fitting[fitting.length - 1] : maxEnd;
+            }
+
+            const sliceHeight = end - start;
             const pageCanvas = document.createElement('canvas');
             pageCanvas.width = canvas.width;
-            pageCanvas.height = sliceHeightPx;
+            pageCanvas.height = repeatHeader + sliceHeight;
 
             const ctx = pageCanvas.getContext('2d');
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+
+            if (repeatHeader) {
+              ctx.drawImage(
+                canvas,
+                0, headerTop, canvas.width, headerHeight,
+                0, 0, canvas.width, headerHeight
+              );
+            }
+
             ctx.drawImage(
               canvas,
-              0, renderedPx, canvas.width, sliceHeightPx,   // الجزء المقصوص من الأصل
-              0, 0, canvas.width, sliceHeightPx             // مكانه في الصفحة
+              0, start, canvas.width, sliceHeight,
+              0, repeatHeader, canvas.width, sliceHeight
             );
 
-            const imgData = pageCanvas.toDataURL('image/png');
-            const sliceHeightMm = sliceHeightPx / pxPerMm;
-
             if (pageIndex > 0) pdf.addPage();
-            pdf.addImage(imgData, 'PNG', margin, margin, pdfWidth, sliceHeightMm);
+            pdf.addImage(
+              pageCanvas.toDataURL('image/png'), 'PNG',
+              margin, margin, pdfWidth, pageCanvas.height / pxPerMm
+            );
 
-            renderedPx += sliceHeightPx;
+            start = end;
             pageIndex++;
           }
 
           pdf.save('تقرير_الزيارات.pdf');
 
         } catch (error) {
-          showPopup(
-            'warning',
-            'حدث خطأ',
-            'لم نتمكن من إنشاء ملف PDF. حاولي مرة أخرى.'
-          );
-
           console.error(error);
+          showPopup('warning', 'حدث خطأ', 'لم نتمكن من إنشاء ملف PDF. حاولي مرة أخرى.');
 
         } finally {
-          document.body.removeChild(cloned);
-
-          deleteCols.forEach(col => col.style.display = '');
-
+          cloned.remove();
           downloadBtn.style.display = 'inline-block';
         }
       });
+
     }
-
-
 
   </script>
 
